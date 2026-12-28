@@ -4,10 +4,13 @@ const path = require('path');
 const url = require('url');
 const { execSync } = require('child_process');
 const { analyzeIntake } = require('../skills/knowledge-orchestrator/scripts/analyze-intake');
+const { loadGraphFromSqlite } = require('../core/brain-loader');
+const { SqliteGraphStore } = require('../core/store/sqlite-store');
 
 const PORT = process.env.PORT || 3333;
 const REPO_ROOT = path.resolve(__dirname, '../');
 const KB_DIR = path.join(REPO_ROOT, 'knowledge-base');
+const DB_PATH = path.join(REPO_ROOT, '.brain', 'graph.db');
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 function sendJson(res, statusCode, data) {
@@ -50,14 +53,11 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
-    // API: Graph Index
+    // API: Graph Index (served directly from SQLite .brain/graph.db)
     if (pathname === '/api/graph' && req.method === 'GET') {
-      const graphFile = path.join(KB_DIR, 'graph-index.json');
-      if (fs.existsSync(graphFile)) {
-        const data = JSON.parse(fs.readFileSync(graphFile, 'utf8'));
-        return sendJson(res, 200, data);
-      }
-      return sendJson(res, 404, { error: 'Grafo ainda não compilado.' });
+      const tenant = parsedUrl.query.tenant || null;
+      const data = loadGraphFromSqlite({ repoRoot: REPO_ROOT, kbDir: KB_DIR, dbPath: DB_PATH, tenant, autoSync: true });
+      return sendJson(res, 200, data);
     }
 
     // API: Canonical Graph Relations
@@ -94,22 +94,30 @@ const server = http.createServer(async (req, res) => {
       }
     }
 
-    // API: Get Single Node Content
+    // API: Get Single Node Content (served directly from SQLite .brain/graph.db)
     if (pathname === '/api/node' && req.method === 'GET') {
       const id = parsedUrl.query.id;
+      const tenant = parsedUrl.query.tenant || null;
       if (!id) return sendJson(res, 400, { error: 'ID do nó é obrigatório.' });
 
-      const graphFile = path.join(KB_DIR, 'graph-index.json');
-      if (fs.existsSync(graphFile)) {
-        const graph = JSON.parse(fs.readFileSync(graphFile, 'utf8'));
-        const node = graph.nodes[id];
-        if (node) {
-          const filePath = path.join(REPO_ROOT, node.path);
-          if (fs.existsSync(filePath)) {
-            const content = fs.readFileSync(filePath, 'utf8');
-            return sendJson(res, 200, { node, content });
+      const store = new SqliteGraphStore(DB_PATH).init();
+      try {
+        const node = store.getNode(id, tenant);
+        if (node && !node.ambiguous) {
+          let content = node.body || '';
+          if (node.path) {
+            const filePath = path.join(REPO_ROOT, node.path);
+            if (fs.existsSync(filePath)) {
+              content = fs.readFileSync(filePath, 'utf8');
+            }
           }
+          return sendJson(res, 200, { node, content });
         }
+        if (node && node.ambiguous) {
+          return sendJson(res, 409, { error: 'ID ambíguo entre tenants.', candidates: node.candidates });
+        }
+      } finally {
+        store.close();
       }
       return sendJson(res, 404, { error: 'Nó não encontrado.' });
     }

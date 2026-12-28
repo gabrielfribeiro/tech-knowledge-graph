@@ -2,15 +2,15 @@
 const path = require('path');
 const readline = require('readline');
 const { searchVectorStore, indexKnowledgeBase } = require('./vector-indexer');
+const { loadGraphFromSqlite } = require('../core/brain-loader');
 
 const REPO_ROOT = path.resolve(__dirname, '../');
 const KB_DIR = path.join(REPO_ROOT, 'knowledge-base');
-const GRAPH_FILE = path.join(KB_DIR, 'graph-index.json');
+const DB_PATH = path.join(REPO_ROOT, '.brain', 'graph.db');
 const CATALOG_FILE = path.join(REPO_ROOT, 'spec/relations-catalog.json');
 
 function loadGraph() {
-  if (!fs.existsSync(GRAPH_FILE)) return { nodes: {}, edges: [] };
-  return JSON.parse(fs.readFileSync(GRAPH_FILE, 'utf8').replace(/^\uFEFF/, ''));
+  return loadGraphFromSqlite({ repoRoot: REPO_ROOT, kbDir: KB_DIR, dbPath: DB_PATH, autoSync: true });
 }
 
 function loadCatalog() {

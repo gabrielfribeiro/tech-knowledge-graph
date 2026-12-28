@@ -1,12 +1,15 @@
-﻿const fs = require('fs');
+﻿'use strict';
+
+const fs = require('fs');
 const path = require('path');
+const { loadGraphFromSqlite } = require('../../../core/brain-loader');
 
 const REPO_ROOT = path.resolve(__dirname, '../../../');
 const KB_DIR = path.join(REPO_ROOT, 'knowledge-base');
-const GRAPH_FILE = path.join(KB_DIR, 'graph-index.json');
+const DB_PATH = path.join(REPO_ROOT, '.brain', 'graph.db');
 
 function cleanText(txt) {
-  return txt.toLowerCase()
+  return String(txt || '').toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9\s-]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -32,59 +35,58 @@ function jaccardSimilarity(tokensA, tokensB) {
 }
 
 function extractNumberPatterns(text) {
-  const matches = text.match(/\b\d+\s*(?:dias|horas|tentativas|vezes|minutos|meses|anos|h|d)\b/gi) || [];
+  const matches = String(text || '').match(/\b\d+\s*(?:dias|horas|tentativas|vezes|minutos|meses|anos|h|d)\b/gi) || [];
   return matches.map(m => m.toLowerCase().replace(/\s+/g, ' '));
 }
 
 function extractStatusPatterns(text) {
-  const matches = text.match(/['"]([A-Z0-9_\-]+)['"]|status\s+(?:vai\s+para\s+|vira\s+|é\s+|muda\s+para\s+)([A-Za-z0-9_\-]+)/gi) || [];
+  const matches = String(text || '').match(/['"]([A-Z0-9_\-]+)['"]|status\s+(?:vai\s+para\s+|vira\s+|é\s+|muda\s+para\s+)([A-Za-z0-9_\-]+)/gi) || [];
   return matches.map(m => m.toUpperCase().replace(/[^A-Z0-9_\-]/g, ''));
 }
 
-function analyzeIntake(rawText) {
-  if (!fs.existsSync(GRAPH_FILE)) {
-    return { error: 'graph-index.json não encontrado. Execute o compilador do grafo.' };
-  }
+function analyzeIntake(rawText, options = {}) {
+  const repoRoot = options.repoRoot || REPO_ROOT;
+  const kbDir = options.kbDir || KB_DIR;
+  const dbPath = options.dbPath || DB_PATH;
+  const tenant = options.tenant || null;
 
-  const graph = JSON.parse(fs.readFileSync(GRAPH_FILE, 'utf8'));
+  const graph = loadGraphFromSqlite({ repoRoot, kbDir, dbPath, tenant, autoSync: true });
   const existingNodes = graph.nodes || {};
   const intakeTokens = getTokens(rawText);
   const intakeNumbers = extractNumberPatterns(rawText);
   const intakeStatuses = extractStatusPatterns(rawText);
 
-  // Load existing node contents
   const loadedNodes = {};
   for (const [id, meta] of Object.entries(existingNodes)) {
-    const fullPath = path.join(REPO_ROOT, meta.path);
-    if (fs.existsSync(fullPath)) {
-      const content = fs.readFileSync(fullPath, 'utf8');
-      loadedNodes[id] = {
-        meta,
-        content,
-        tokens: getTokens(content),
-        numbers: extractNumberPatterns(content),
-        statuses: extractStatusPatterns(content)
-      };
+    let content = `${meta.title}\n${meta.body || ''}`;
+    if (!meta.body && meta.path) {
+      const fullPath = path.join(repoRoot, meta.path);
+      if (fs.existsSync(fullPath)) {
+        content = fs.readFileSync(fullPath, 'utf8');
+      }
     }
+    loadedNodes[id] = {
+      meta,
+      content,
+      tokens: getTokens(content),
+      numbers: extractNumberPatterns(content),
+      statuses: extractStatusPatterns(content),
+    };
   }
 
   const actions = [];
   const checkedExistingIds = new Set();
 
-  // 1. Detect candidate matches against existing nodes
   for (const [id, node] of Object.entries(loadedNodes)) {
     const similarity = jaccardSimilarity(intakeTokens, node.tokens);
     const titleTokens = getTokens(node.meta.title);
     const titleMatch = titleTokens.some(t => intakeTokens.includes(t));
 
-    // High relevance if Jaccard similarity > 0.15 or direct title/ID match
     if (similarity > 0.12 || rawText.toLowerCase().includes(id.toLowerCase()) || titleMatch) {
       checkedExistingIds.add(id);
 
-      // Check for contradictions: numbers / SLA / status
       const conflicts = [];
-      
-      // Check number/duration divergence
+
       if (intakeNumbers.length > 0 && node.numbers.length > 0) {
         for (const inNum of intakeNumbers) {
           const type = inNum.replace(/\d+\s*/, '');
@@ -95,7 +97,6 @@ function analyzeIntake(rawText) {
         }
       }
 
-      // Check status outcome divergence
       if (intakeStatuses.length > 0 && node.statuses.length > 0) {
         for (const inSt of intakeStatuses) {
           if (inSt && !node.statuses.includes(inSt) && ['BLOQUEADO', 'CANCELADO', 'INADIMPLENTE', 'SUSPENSO', 'PENDENTE'].includes(inSt)) {
@@ -112,7 +113,7 @@ function analyzeIntake(rawText) {
           title: node.meta.title,
           similarity: Math.round(similarity * 100),
           reason: 'Contradição de regras ou parâmetros técnicos detectada.',
-          details: conflicts
+          details: conflicts,
         });
       } else {
         actions.push({
@@ -122,16 +123,14 @@ function analyzeIntake(rawText) {
           title: node.meta.title,
           similarity: Math.round(similarity * 100),
           reason: 'Entidade já existente identificada. O texto contém detalhes que podem enriquecer este nó sem contradições.',
-          details: [`Similaridade de contexto: ${Math.round(similarity * 100)}%`]
+          details: [`Similaridade de contexto: ${Math.round(similarity * 100)}%`],
         });
       }
     }
   }
 
-  // 2. Identify brand-new components from text
   const hasSql = /SELECT\s+[\s\S]+?\s+FROM\s+/i.test(rawText);
   const mentionsNewProject = /(?:novo\s+serviço|nova\s+api|criamos\s+o|criada\s+a\s+api|microsserviço)\s+([a-zA-Z0-9_\-]+)/i.exec(rawText);
-  const mentionsNewRule = /(?:nova\s+regra|regra\s+de\s+negócio|política\s+de)\s+([a-zA-Z0-9_\-]+)/i.exec(rawText);
 
   if (hasSql && !actions.some(a => a.type === 'query')) {
     actions.push({
@@ -140,7 +139,7 @@ function analyzeIntake(rawText) {
       type: 'query',
       title: 'Nova Consulta SQL Detectada',
       reason: 'Bloco SQL identificado no texto sem correspondência no grafo.',
-      details: ['Recomendado extrair para nó atômico em queries/']
+      details: ['Recomendado extrair para nó atômico em queries/'],
     });
   }
 
@@ -151,11 +150,10 @@ function analyzeIntake(rawText) {
       type: 'project',
       title: `Novo Serviço: ${mentionsNewProject[1]}`,
       reason: 'Menção a novo microsserviço ou API identificada.',
-      details: ['Recomendado criar nó atômico em projects/']
+      details: ['Recomendado criar nó atômico em projects/'],
     });
   }
 
-  // Fallback: If no match at all, classify as potential new rule or note
   if (actions.length === 0) {
     actions.push({
       status: 'NEW',
@@ -163,7 +161,7 @@ function analyzeIntake(rawText) {
       type: 'rule',
       title: 'Novo Conhecimento Inédito',
       reason: 'O conteúdo não possui conflitos nem sobreposição com a base atual.',
-      details: ['Pronto para ser decomposto e criado como novo nó.']
+      details: ['Pronto para ser decomposto e criado como novo nó.'],
     });
   }
 
@@ -171,7 +169,7 @@ function analyzeIntake(rawText) {
     timestamp: new Date().toISOString(),
     total_actions: actions.length,
     has_conflicts: actions.some(a => a.status === 'CONFLICT'),
-    actions
+    actions,
   };
 }
 
@@ -186,7 +184,6 @@ if (require.main === module) {
   } else if (inputArg) {
     text = inputArg;
   } else {
-    // Read from stdin
     text = fs.readFileSync(0, 'utf8');
   }
 
