@@ -1,10 +1,11 @@
 ﻿const fs = require('fs');
 const path = require('path');
 const https = require('https');
+const { loadGraphFromSqlite } = require('../core/brain-loader');
 
 const REPO_ROOT = path.resolve(__dirname, '../');
 const KB_DIR = path.join(REPO_ROOT, 'knowledge-base');
-const GRAPH_FILE = path.join(KB_DIR, 'graph-index.json');
+const DB_PATH = path.join(REPO_ROOT, '.brain', 'graph.db');
 const VECTOR_STORE_FILE = path.join(KB_DIR, 'vector-store.json');
 
 const DIMENSIONS = 256;
@@ -155,22 +156,20 @@ async function getOpenAIEmbedding(text, apiKey) {
 async function indexKnowledgeBase() {
   console.log('🔄 Iniciando indexação e vetorização da base de conhecimento...');
 
-  if (!fs.existsSync(GRAPH_FILE)) {
-    console.error('graph-index.json não encontrado. Execute npm run compile primeiro.');
-    return;
-  }
-
-  const graph = JSON.parse(fs.readFileSync(GRAPH_FILE, 'utf8').replace(/^\uFEFF/, ''));
+  const graph = loadGraphFromSqlite({ repoRoot: REPO_ROOT, kbDir: KB_DIR, dbPath: DB_PATH, autoSync: true });
   const nodes = graph.nodes || {};
   const documents = [];
   const apiKey = process.env.OPENAI_API_KEY || null;
 
   for (const [id, meta] of Object.entries(nodes)) {
-    const fullPath = path.join(REPO_ROOT, meta.path);
-    if (!fs.existsSync(fullPath)) continue;
-
-    const rawContent = fs.readFileSync(fullPath, 'utf8');
-    const { frontmatter, body } = parseFrontmatter(rawContent);
+    let body = meta.body || '';
+    if (!body && meta.path) {
+      const fullPath = path.join(REPO_ROOT, meta.path);
+      if (fs.existsSync(fullPath)) {
+        const rawContent = fs.readFileSync(fullPath, 'utf8');
+        body = parseFrontmatter(rawContent).body;
+      }
+    }
 
     // Build rich textual representation for vectorization with semantic weighting
     const titleWeight = `${meta.title} `.repeat(3);

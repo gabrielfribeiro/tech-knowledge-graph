@@ -33,31 +33,30 @@ A solução adota três skills operacionais com responsabilidades isoladas:
                               │
                               ▼
                   ┌────────────────────────┐
-                  │ 3. Skill de Governança │ ──► Compila o graph-index.json consolidado
-                  │ (knowledge-governance) │     e expõe API de consulta em O(1).
+                  │ 3. Skill de Governança │ ──► Sincroniza o grafo no SQLite (.brain/graph.db)
+                  │ (knowledge-governance) │     com FTS5, tenants e âncoras federadas.
                   └────────────────────────┘
 ```
 
-## 3. O Conceito de Grafo Compilado (`graph-index.json`)
+## 3. O Conceito de Grafo Compilado (SQLite `.brain/graph.db`)
 
-Para evitar que o agente faça "hopping" (abrir arquivo A -> achar link B -> abrir arquivo B), a Skill de Governança compila um índice estático leve:
+Para evitar que o agente faça "hopping" cego ou leia um JSON gigante com milhares de nós, o compilador sincroniza os arquivos Markdown (versionados no Git) em um banco **SQLite local nativo (`node:sqlite` + FTS5)** em `.brain/graph.db` (ignorado no Git e reconstruível a qualquer momento via `node scripts/brain.js sync`).
 
-```json
-{
-  "version": "1.0.0",
-  "generated_at": "YYYY-MM-DDTHH:mm:ssZ",
-  "nodes": {
-    "proj-checkout-api": { "type": "project", "title": "Checkout API", "path": "knowledge-base/projects/proj-checkout-api.md" },
-    "rule-calculo-estorno": { "type": "rule", "title": "Cálculo de Estorno", "path": "knowledge-base/rules/rule-calculo-estorno.md" },
-    "qry-pedidos-pendentes": { "type": "query", "title": "Pedidos Pendentes", "path": "knowledge-base/queries/qry-pedidos-pendentes.md" }
-  },
-  "edges": [
-    { "source": "qry-pedidos-pendentes", "target": "proj-checkout-api", "relation": "belongs_to" },
-    { "source": "qry-pedidos-pendentes", "target": "rule-calculo-estorno", "relation": "implements_rule" }
-  ]
-}
+Principais tabelas:
+- **`tenants`**: manifestos dos times/domínios (`knowledge-base/tenants/<time>/tenant.json`).
+- **`nodes`**: ID canônico (`<tenant>:<slug>` ou `<slug>` em `shared`), tipo, título, status, proveniência (`source_type`/`source_ref`), `content_hash` (sync incremental) e corpo em texto.
+- **`edges`**: arestas explícitas e arestas federadas (`origin = 'anchor'`, geradas automaticamente quando nós compartilham a mesma âncora global).
+- **`node_anchors`**: âncoras universais (`db:...`, `repo:...`, `concept:...`, `person:...`, `team:...`) que conectam times diferentes no Company Brain e permitem detectar conflitos semânticos reais.
+- **`nodes_fts`**: índice textual FTS5 em português (`unicode61 remove_diacritics 2`).
+- **`connector_checkpoints`**: estado/cursor incremental para conectores de entrada (Azure DevOps, Jira, Teams).
+
+### Migração de Bases Legadas (`graph-index.json`)
+Para importar uma base antiga baseada em `graph-index.json` para o novo modelo SQLite multi-tenant, utilize:
+```bash
+node scripts/import-graph-json.js <caminho-graph-index.json> --tenant <time> [--kb-root <pasta>] [--materialize-md]
 ```
 
 ### Vantagens:
-- **Resolução em 1 Passo:** O agente responde a perguntas de dependência lendo apenas um arquivo de poucos kilobytes.
-- **Carregamento Seletivo:** O agente só abre o arquivo `.md` quando precisa ver o conteúdo executável (o SQL da query, os comandos do runbook).
+- **Resolução em Milissegundos:** Consultas FTS5, travessias multi-salto (`WITH RECURSIVE`), detecção de conflitos e `who-knows` direto na memória do SQLite.
+- **Sem Limite de Arquivo JSON:** Escala facilmente para dezenas de milhares de nós sem estourar janela de contexto da IA.
+- **Carregamento Seletivo:** A LLM consulta o grafo via CLI/API e abre apenas os nós relevantes para a pergunta.

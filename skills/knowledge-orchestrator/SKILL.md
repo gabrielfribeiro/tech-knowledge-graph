@@ -45,5 +45,5 @@ Uma vez validada a decisão:
 1. Gravação/Atualização de arquivos Markdown.
 2. Execução do `knowledge-linter`: `node skills/knowledge-linter/scripts/validate.js`
 3. Execução do `knowledge-fixer`: `node skills/knowledge-fixer/scripts/fix.js --create-stubs`
-4. Recompilação do grafo: `node skills/knowledge-governance/scripts/compile-graph.js`
-5. Atualização do `graph-index.json`.
+4. Sincronização do grafo no SQLite: `node scripts/brain.js sync` (ou `node skills/knowledge-governance/scripts/compile-graph.js`).
+5. Atualização incremental de `.brain/graph.db` e federação de `anchors`.

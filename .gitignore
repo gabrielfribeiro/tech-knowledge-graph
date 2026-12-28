@@ -20,3 +20,6 @@ desktop.ini
 tmp/
 temp/
 *.log
+
+# Compiled Local Brain SQLite DB
+.brain/

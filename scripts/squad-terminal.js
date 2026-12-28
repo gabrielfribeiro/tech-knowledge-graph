@@ -213,7 +213,7 @@ function setupLiveWorkspaceWatcher(role) {
     fs.watch(REPO_ROOT, { recursive: true }, (eventType, filename) => {
       if (!filename) return;
       const norm = filename.replace(/\\/g, '/');
-      if (norm.endsWith('squad-pipeline.json') || norm.endsWith('graph-index.json')) return;
+      if (norm.endsWith('squad-pipeline.json') || norm.startsWith('.brain/')) return;
       if (ignoreDirs.some(d => norm.startsWith(d + '/'))) return;
 
       const now = Date.now();

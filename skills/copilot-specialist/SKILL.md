@@ -37,7 +37,7 @@ Entrada em Texto Livre
         │
         ▼
 [Passo 1: Verificação de Contradições e Duplicatas]
-Consulta `knowledge-base/graph-index.json`.
+Consulta o grafo no SQLite via `node scripts/brain.js search "<termo>"` e `node scripts/brain.js conflicts`.
 Verifica se colide com regras existentes (prazos, tentativas, status, bancos).
         │
         ▼
@@ -65,8 +65,8 @@ Garante que nenhum link órfão quebre a integridade do grafo.
         │
         ▼
 [Passo 6: Recompilação do Grafo]
-Executa: node skills/knowledge-governance/scripts/compile-graph.js
-Atualiza o índice consolidado em graph-index.json.
+Executa: node scripts/brain.js sync (ou node skills/knowledge-governance/scripts/compile-graph.js)
+Atualiza o índice incremental no SQLite (.brain/graph.db).
         │
         ▼
 [Passo 7: Resumo Executivo para o Tech Lead]

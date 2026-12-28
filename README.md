@@ -2,6 +2,8 @@
 
 Ecossistema autônomo que une uma **Squad Completa de Engenharia de IA** (comandada por um **Orquestrador Central** no GitHub Copilot e operando em **4 Terminais Reativos**) a um **Grafo de Conhecimento Vegetativo** de alta escala (suporte otimizado para **+2.000 nós**), integrado ao **VS Code**, **Obsidian**, **Cypress**, **Jira Xray** e **Microsoft Teams / Copilot Studio**.
 
+> 🗺️ **Roadmap & Próximos Passos:** consulte [`docs/ROADMAP.md`](docs/ROADMAP.md) para ver a arquitetura completa do **Company Brain** (Git + SQLite → Conectores `KnowledgeSignal` → Azure DevOps / Jira / Teams → Federação Multi-Time / Postgres).
+
 ---
 
 ## ✨ Principais Funcionalidades
@@ -40,10 +42,11 @@ Quatro terminais dedicados (`orchestrator`, `dev`, `sec`, `qa`) monitoram o barr
 
 ---
 
-### 5. ⚡ Otimização de Custo de IA e Escala para +2.000 Nós
-- **Leitura Livre da Base + Saída "Zero Conversa Fiada":** Os agentes têm acesso irrestrito de leitura à `knowledge-base/` para máxima precisão de negócio, mas são proibidos de gerar textos prolixos ou saudações no chat — focando 100% em edição direta de arquivos.
-- **Offload Determinístico (0 Tokens de LLM):** Linter, Auto-Fixer, Compilador do Grafo, Extrator de Padrões VS Code, Exportador do Teams e Gerador Cypress/Jira Xray rodam localmente via Node.js sem consumir tokens de IA.
-- **`graph-index.json` Compactado (1 Linha por Item):** Reduz em **~87%** o número de linhas do índice (permitindo que uma base de 2.000 nós caiba em ~6.500 linhas em vez de 53.000 linhas) e elimina arestas genéricas `references` duplicadas quando já existe uma relação semântica forte entre dois nós.
+### 5. ⚡ Motor SQLite Nativo (`.brain/graph.db`), Multi-Tenant & Company Brain
+- **Fonte da Verdade no Git + Índice SQLite Local (Zero Dependências):** Os arquivos Markdown continuam versionados no Git (`knowledge-base/tenants/<time>/` e `knowledge-base/shared/`), enquanto o índice compilado vive em **`.brain/graph.db`** (via `node:sqlite` + **FTS5** nativo do Node.js 24, ignorado no Git e reconstruível via `npm run brain:sync`).
+- **Sem Gargalo de `graph-index.json`:** O arquivo monolítico `graph-index.json` foi aposentado do fluxo novo; consultas textuais em português, travessias multi-salto (`WITH RECURSIVE`), federação por `anchors` e detecção de conflitos semânticos acontecem direto no SQLite em milissegundos.
+- **Migração de Bases Legadas:** Para importar um `graph-index.json` antigo para o novo SQLite multi-tenant, use `scripts/import-graph-json.js`.
+- **Leitura Livre da Base + Saída "Zero Conversa Fiada":** Os agentes têm acesso irrestrito à `knowledge-base/` para máxima precisão de negócio, mas são proibidos de gerar textos prolixos ou saudações no chat.
 
 ---
 
@@ -83,7 +86,16 @@ Quatro terminais dedicados (`orchestrator`, `dev`, `sec`, `qa`) monitoram o barr
 | `npm run analyze:repo -- "<url-ou-caminho>"` | `node skills/repo-analyzer/scripts/analyze-repo.js "<alvo>"` | Faz engenharia reversa de um repositório Git/local, extrai nós para o grafo, registra o commit em `spec/analyzed-repositories.md` e remove o clone temporário. |
 | `npm run lint` | `node skills/knowledge-linter/scripts/validate.js` | Valida frontmatter YAML, schemas dos 6 tipos de nós, links quebrados e limite de palavras. |
 | `npm run fix` | `node skills/knowledge-fixer/scripts/fix.js --create-stubs` | Auto-corrige metadados mecânicos e cria nós *stubs* para referências pendentes. |
-| `npm run compile` | `node skills/knowledge-governance/scripts/compile-graph.js` | Compila a base em `knowledge-base/graph-index.json` (formato compacto 1 linha/item). |
+| `npm run compile` | `node skills/knowledge-governance/scripts/compile-graph.js` | Sincroniza a base incrementalmente no SQLite local (`.brain/graph.db`). |
+| `npm run brain:sync` | `node scripts/brain.js sync` | Sync incremental dos `.md` (Git) para `.brain/graph.db` + federação via `anchors`. |
+| `npm run brain:tenant-init -- <slug>` | `node scripts/brain.js tenant:init <slug>` | Cria um novo tenant/time (`tenants/<slug>/` + `tenant.json` + `team-<slug>.md`). |
+| `npm run brain:import-json -- <arquivo.json> --tenant <slug>` | `node scripts/import-graph-json.js <arquivo.json> --tenant <slug>` | Importa um `graph-index.json` legado para o SQLite (aceita `--kb-root` e `--materialize-md`). |
+| `npm run brain:search -- "<texto>"` | `node scripts/brain.js search "<texto>"` | Busca textual FTS5 em português (sem acentos). |
+| `npm run brain:subgraph -- <id> --depth 2` | `node scripts/brain.js subgraph <id> --depth 2` | Travessia multi-salto nos dois sentidos (incluindo links cross-time). |
+| `npm run brain:who-knows -- "<assunto>"` | `node scripts/brain.js who-knows "<assunto>"` | Retorna pessoas (`person-*`) e times (`team-*`) referência. |
+| `npm run brain:conflicts` | `node scripts/brain.js conflicts` | Lista conflitos explícitos (`conflicts_with`) e semânticos (mesma âncora ativa). |
+| `npm run brain:stats` | `node scripts/brain.js stats` | Exibe métricas do banco SQLite `.brain/graph.db`. |
+| `npm run test:brain` | `node --test tests/brain-core.test.js` | Executa a suíte de testes do Brain Core v2 (inclui benchmark de 2.000 nós). |
 | `npm run audit` | `node skills/knowledge-governance/scripts/audit-gaps.js` | Audita lacunas técnicas (projetos sem runbook, tabelas sem dono, queries sem regra). |
 | `npm run export:teams` | `node skills/knowledge-governance/scripts/export-for-teams.js` | Gera os pacotes Markdown otimizados para Microsoft Teams e Copilot Studio em `dist/teams/`. |
 | `npm start` | `node web/server.js` | Inicia a aplicação Web e visualizador do Grafo em `http://localhost:3333` (e `/app`). |

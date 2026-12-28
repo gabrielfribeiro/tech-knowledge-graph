@@ -1,6 +1,6 @@
 {
-  "version": "1.1.0",
-  "updated_at": "2026-10-09",
+  "version": "2.0.0",
+  "updated_at": "2026-12-27",
   "description": "Catálogo canônico de relações (arestas) do grafo técnico. Proíbe a duplicação semântica mapeando sinônimos para o predicado oficial.",
   "relations": {
     "depends_on": {
@@ -83,9 +83,44 @@
     "deprecated_by": {
       "canonical": "deprecated_by",
       "description": "Indica que um nó antigo (query legada, serviço antigo, ADR revogada) foi substituído por outro mais recente.",
-      "allowed_sources": ["project", "query", "rule", "process", "adr", "table"],
-      "allowed_targets": ["project", "query", "rule", "process", "adr", "table"],
+      "allowed_sources": ["project", "query", "rule", "process", "adr", "table", "decision"],
+      "allowed_targets": ["project", "query", "rule", "process", "adr", "table", "decision"],
       "synonyms": ["replaced_by", "substituido_por", "migrated_to", "superseded_by", "revoked_by"]
+    },
+    "owned_by_team": {
+      "canonical": "owned_by_team",
+      "description": "Indica o time responsável por manter um serviço, regra, tabela, processo, query, ADR ou decisão.",
+      "allowed_sources": ["project", "rule", "table", "process", "decision", "query", "adr"],
+      "allowed_targets": ["team"],
+      "synonyms": ["team_owner", "time_dono", "mantido_por"]
+    },
+    "expert_in": {
+      "canonical": "expert_in",
+      "description": "Indica que uma pessoa é referência técnica ou de negócio em determinado nó.",
+      "allowed_sources": ["person"],
+      "allowed_targets": ["project", "rule", "query", "process", "adr", "table", "decision"],
+      "synonyms": ["knows", "specialist_in", "especialista_em", "domina"]
+    },
+    "decided_by": {
+      "canonical": "decided_by",
+      "description": "Indica a pessoa ou time que aprovou ou registrou uma decisão, ADR ou regra.",
+      "allowed_sources": ["decision", "adr", "rule"],
+      "allowed_targets": ["person", "team"],
+      "synonyms": ["approved_by", "decidido_por", "autor_decisao"]
+    },
+    "conflicts_with": {
+      "canonical": "conflicts_with",
+      "description": "Sinaliza drift ou contradição explícita entre dois nós (ex: regra de negócio vs regra implementada no código).",
+      "allowed_sources": ["rule", "decision", "project", "query", "adr"],
+      "allowed_targets": ["rule", "decision", "project", "query", "adr"],
+      "synonyms": ["drifts_from", "contradicts", "conflita_com", "diverge_de"]
+    },
+    "shares_anchor": {
+      "canonical": "shares_anchor",
+      "description": "Conexão federada gerada automaticamente quando dois nós compartilham a mesma âncora global (ex: mesma tabela, API ou conceito de negócio).",
+      "allowed_sources": ["any"],
+      "allowed_targets": ["any"],
+      "synonyms": ["same_anchor_as", "anchor_link"]
     },
     "references": {
       "canonical": "references",
